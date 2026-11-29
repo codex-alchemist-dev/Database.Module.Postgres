@@ -42,21 +42,26 @@ jobs:
           persist-credentials: false
 
       - name: Set up .NET SDK
+        id: setup
+        # On the advisory preview row, a missing preview SDK skips the remaining steps instead of failing the job.
+        continue-on-error: ${{ matrix.advisory }}
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: ${{ matrix.sdk }}
           dotnet-quality: ${{ matrix.quality }}
 
       - name: Build (Release, warnings as errors)
+        if: ${{ !matrix.advisory || steps.setup.outcome == 'success' }}
         run: dotnet build Database.Module.Postgres.slnx -c Release -warnaserror -p:LibraryTfm=${{ matrix.tfm }}
 
       - name: Test
+        if: ${{ !matrix.advisory || steps.setup.outcome == 'success' }}
         run: dotnet run --project tests/Database.Module.Postgres.Tests -c Release -p:LibraryTfm=${{ matrix.tfm }}
 
       - name: Format check
-        if: matrix.tfm == 'net11.0' && !matrix.pg.advisory
+        if: ${{ matrix.tfm == 'net11.0' && !matrix.pg.advisory && (!matrix.advisory || steps.setup.outcome == 'success') }}
         run: dotnet format Database.Module.Postgres.slnx --verify-no-changes
 
       - name: Pack
-        if: matrix.tfm == 'net11.0' && !matrix.pg.advisory
+        if: ${{ matrix.tfm == 'net11.0' && !matrix.pg.advisory && (!matrix.advisory || steps.setup.outcome == 'success') }}
         run: dotnet pack Database.Module.Postgres.slnx -c Release -p:LibraryTfm=net11.0 -o artifacts
