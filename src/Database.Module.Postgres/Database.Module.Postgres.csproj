@@ -12,9 +12,18 @@
     <PackageTags>postgres;npgsql;migrations;database;provider;cdax</PackageTags>
     <Description>The PostgreSQL provider for Cdax.Database: IDatabase, the Npgsql migration runner (advisory lock, checksum guard, per-file transactions), the SQL dialect and the NOTIFY change notifier.</Description>
   </PropertyGroup>
+  <!--
+    Cdax.Database is one copy per build. In a program that mounts this repo at external/Database.Module.Postgres (Bazaar), the
+    program's own external/Module.Database is used, so there is a single Cdax.Database assembly. Standalone, it is this repo's
+    external/Module.Database submodule.
+  -->
+  <PropertyGroup>
+    <CdaxDatabaseProject Condition="Exists('$(MSBuildThisFileDirectory)../../../Module.Database/src/Module.Database/Module.Database.csproj')">$(MSBuildThisFileDirectory)../../../Module.Database/src/Module.Database/Module.Database.csproj</CdaxDatabaseProject>
+    <CdaxDatabaseProject Condition="'$(CdaxDatabaseProject)' == ''">$(MSBuildThisFileDirectory)../../external/Module.Database/src/Module.Database/Module.Database.csproj</CdaxDatabaseProject>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Npgsql" />
-    <ProjectReference Include="..\..\external\Module.Database\src\Module.Database\Module.Database.csproj" />
+    <ProjectReference Include="$(CdaxDatabaseProject)" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>
