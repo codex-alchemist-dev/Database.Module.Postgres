@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <!-- Module version (SemVer, plain). Bump on every release tag. -->
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+    <Authors>The Bazaar Authors</Authors>
+    <Copyright>Copyright (c) 2026 The Bazaar Authors</Copyright>
+    <RepositoryUrl>https://github.com/codex-alchemist-dev/Database.Module.Postgres</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
+  </PropertyGroup>
+</Project>

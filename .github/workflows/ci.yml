@@ -1,0 +1,62 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.name }} / ${{ matrix.pg.name }}
+    runs-on: ubuntu-latest
+    # The preview .NET row and the Postgres beta row are advisory: a missing or broken preview must not block merges.
+    continue-on-error: ${{ matrix.advisory || matrix.pg.advisory }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'net10.0 (LTS)', sdk: '10.0.x', quality: ga, tfm: net10.0, advisory: false, pg: { name: 'PostgreSQL 17', image: 'pgvector/pgvector:pg17', advisory: false } }
+          - { name: 'net11.0 (stable)', sdk: '11.0.x', quality: ga, tfm: net11.0, advisory: false, pg: { name: 'PostgreSQL 18', image: 'pgvector/pgvector:pg18', advisory: false } }
+          - { name: 'net11.0 (stable)', sdk: '11.0.x', quality: ga, tfm: net11.0, advisory: true, pg: { name: 'PostgreSQL 19 (beta, advisory)', image: 'postgres:19-beta1', advisory: true } }
+          - { name: 'net12.0 (preview, advisory)', sdk: '12.0.x', quality: preview, tfm: net12.0, advisory: true, pg: { name: 'PostgreSQL 18', image: 'pgvector/pgvector:pg18', advisory: false } }
+    services:
+      postgres:
+        image: ${{ matrix.pg.image }}
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CDAX_TEST_PG: Host=localhost;Port=5432;Username=postgres;Password=postgres
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ matrix.sdk }}
+          dotnet-quality: ${{ matrix.quality }}
+
+      - name: Build (Release, warnings as errors)
+        run: dotnet build Database.Module.Postgres.slnx -c Release -warnaserror -p:LibraryTfm=${{ matrix.tfm }}
+
+      - name: Test
+        run: dotnet run --project tests/Database.Module.Postgres.Tests -c Release -p:LibraryTfm=${{ matrix.tfm }}
+
+      - name: Format check
+        if: matrix.tfm == 'net11.0' && !matrix.pg.advisory
+        run: dotnet format Database.Module.Postgres.slnx --verify-no-changes
+
+      - name: Pack
+        if: matrix.tfm == 'net11.0' && !matrix.pg.advisory
+        run: dotnet pack Database.Module.Postgres.slnx -c Release -p:LibraryTfm=net11.0 -o artifacts

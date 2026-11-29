@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks Condition="'$(LibraryTfm)' == ''">net10.0;net11.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(LibraryTfm)' != ''">$(LibraryTfm)</TargetFrameworks>
+    <RootNamespace>Cdax.Database.Postgres.Testing</RootNamespace>
+    <AssemblyName>Cdax.Database.Postgres.Testing</AssemblyName>
+    <PackageId>Cdax.Database.Postgres.Testing</PackageId>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsPackable>true</IsPackable>
+    <Description>Test kit for PostgreSQL: a shared server (environment connection string or a Testcontainers container), a migrated template database cloned per test class, and per-test databases.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+  </ItemGroup>
+</Project>

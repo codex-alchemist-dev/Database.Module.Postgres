@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- net10.0 is the LTS consumer floor; net11.0 is the current stable target. CI can pin one of them per SDK. -->
+    <TargetFrameworks Condition="'$(LibraryTfm)' == ''">net10.0;net11.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(LibraryTfm)' != ''">$(LibraryTfm)</TargetFrameworks>
+    <RootNamespace>Cdax.Database.Postgres</RootNamespace>
+    <AssemblyName>Cdax.Database.Postgres</AssemblyName>
+    <PackageId>Cdax.Database.Postgres</PackageId>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>postgres;npgsql;migrations;database;provider;cdax</PackageTags>
+    <Description>The PostgreSQL provider for Cdax.Database: IDatabase, the Npgsql migration runner (advisory lock, checksum guard, per-file transactions), the SQL dialect and the NOTIFY change notifier.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+    <ProjectReference Include="..\..\external\Module.Database\src\Module.Database\Module.Database.csproj" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

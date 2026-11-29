@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Database.Module.Postgres/Database.Module.Postgres.csproj" />
+    <Project Path="src/Database.Module.Postgres.Testing/Database.Module.Postgres.Testing.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Database.Module.Postgres.Tests/Database.Module.Postgres.Tests.csproj" />
+  </Folder>
+</Solution>

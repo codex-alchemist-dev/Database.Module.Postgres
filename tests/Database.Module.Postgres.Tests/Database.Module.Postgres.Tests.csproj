@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework Condition="'$(LibraryTfm)' == ''">net11.0</TargetFramework>
+    <TargetFramework Condition="'$(LibraryTfm)' != ''">$(LibraryTfm)</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-v2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Database.Module.Postgres\Database.Module.Postgres.csproj" />
+    <ProjectReference Include="..\..\src\Database.Module.Postgres.Testing\Database.Module.Postgres.Testing.csproj" />
+  </ItemGroup>
+</Project>
