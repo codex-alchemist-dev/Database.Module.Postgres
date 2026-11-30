@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFrameworks Condition="'$(LibraryTfm)' == ''">net11.0</TargetFrameworks>
     <TargetFrameworks Condition="'$(LibraryTfm)' != ''">$(LibraryTfm)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(LibraryTfm)' == '' And '$(IncludeNet12)' == 'true'">net11.0;net12.0</TargetFrameworks>
     <RootNamespace>Cdax.Database.Postgres.Testing</RootNamespace>
     <AssemblyName>Cdax.Database.Postgres.Testing</AssemblyName>
     <PackageId>Cdax.Database.Postgres.Testing</PackageId>

@@ -3,6 +3,7 @@
     <!-- net11.0 is the current stable target. CI can pin a line per SDK with LibraryTfm. -->
     <TargetFrameworks Condition="'$(LibraryTfm)' == ''">net11.0</TargetFrameworks>
     <TargetFrameworks Condition="'$(LibraryTfm)' != ''">$(LibraryTfm)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(LibraryTfm)' == '' And '$(IncludeNet12)' == 'true'">net11.0;net12.0</TargetFrameworks>
     <RootNamespace>Cdax.Database.Postgres</RootNamespace>
     <AssemblyName>Cdax.Database.Postgres</AssemblyName>
     <PackageId>Cdax.Database.Postgres</PackageId>
