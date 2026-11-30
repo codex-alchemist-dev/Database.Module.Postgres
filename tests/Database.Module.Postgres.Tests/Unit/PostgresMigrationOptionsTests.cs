@@ -22,6 +22,16 @@ public sealed class PostgresMigrationOptionsTests
         Assert.Equal("HistoryTable", ex.ParamName);
     }
 
+    [Fact]
+    public void LockTimeoutDefaultsTo30SecondsAndRejectsNegative()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(30), new PostgresMigrationOptions().LockTimeout);
+        new PostgresMigrationOptions { LockTimeout = TimeSpan.Zero }.Validate();
+
+        var ex = Assert.Throws<ArgumentException>(() => new PostgresMigrationOptions { LockTimeout = TimeSpan.FromSeconds(-1) }.Validate());
+        Assert.Equal("LockTimeout", ex.ParamName);
+    }
+
     [Theory]
     [InlineData("cdax")]
     [InlineData("cdax-")]

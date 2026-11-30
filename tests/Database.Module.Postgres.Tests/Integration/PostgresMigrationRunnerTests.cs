@@ -70,6 +70,63 @@ public sealed class PostgresMigrationRunnerTests
     }
 
     [Fact]
+    public async Task EnsureCurrentRefusesAnEditedAppliedFileWithAChecksumException()
+    {
+        await using var db = await TestDb.CreateAsync("gatechecksum");
+        var runner = TestDb.Runner(db.DataSource);
+        await runner.MigrateAsync(new InMemoryMigrationSource([new MigrationFile("common", 1, "t", "CREATE TABLE t (id int);")]), "linux", TestContext.Current.CancellationToken);
+        var edited = new InMemoryMigrationSource([new MigrationFile("common", 1, "t", "CREATE TABLE t (id int, extra int);")]);
+
+        var ex = await Assert.ThrowsAsync<MigrationChecksumException>(() => runner.EnsureCurrentAsync(edited, "linux", TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<MigrationChecksumException>(() => runner.GetStateAsync(edited, "linux", TestContext.Current.CancellationToken));
+
+        Assert.Contains("common/0001_t", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MigrateGivesUpWithAMigrationExceptionWhenAnotherSessionHoldsTheAdvisoryLock()
+    {
+        await using var db = await TestDb.CreateAsync("lockwait");
+        var postgres = new PostgresMigrationOptions { LockTimeout = TimeSpan.FromMilliseconds(300) };
+        var runner = TestDb.Runner(db.DataSource, postgres: postgres);
+        await using var holder = await db.DataSource.OpenConnectionAsync(TestContext.Current.CancellationToken);
+        await using (var lockCmd = new NpgsqlCommand($"SELECT pg_advisory_lock({postgres.AdvisoryLockKey})", holder))
+            await lockCmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        var source = new InMemoryMigrationSource([new MigrationFile("common", 1, "t", "CREATE TABLE t (id int);")]);
+
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var ex = await Assert.ThrowsAsync<MigrationException>(() => runner.MigrateAsync(source, "linux", TestContext.Current.CancellationToken));
+
+        Assert.Contains("Gave up", ex.Message, StringComparison.Ordinal);
+        Assert.True(started.Elapsed < TimeSpan.FromSeconds(20));
+        Assert.False(await TestDb.ScalarAsync<bool>(db.DataSource, "SELECT to_regclass('t') IS NOT NULL"));
+    }
+
+    [Fact]
+    public async Task MigrateGivesUpWhenAFileCannotGetATableLock()
+    {
+        await using var db = await TestDb.CreateAsync("tablelock");
+        var runner = TestDb.Runner(db.DataSource, postgres: new PostgresMigrationOptions { LockTimeout = TimeSpan.FromMilliseconds(300) });
+        var ct = TestContext.Current.CancellationToken;
+        await runner.MigrateAsync(new InMemoryMigrationSource([new MigrationFile("common", 1, "t", "CREATE TABLE t (id int);")]), "linux", ct);
+        await using var holder = await db.DataSource.OpenConnectionAsync(ct);
+        await using var tx = await holder.BeginTransactionAsync(ct);
+        await using (var lockCmd = new NpgsqlCommand("LOCK TABLE t IN ACCESS EXCLUSIVE MODE", holder, tx))
+            await lockCmd.ExecuteNonQueryAsync(ct);
+        var source = new InMemoryMigrationSource(
+        [
+            new MigrationFile("common", 1, "t", "CREATE TABLE t (id int);"),
+            new MigrationFile("common", 2, "alter", "ALTER TABLE t ADD COLUMN extra int;"),
+        ]);
+
+        var ex = await Assert.ThrowsAsync<MigrationException>(() => runner.MigrateAsync(source, "linux", ct));
+
+        Assert.Contains("common/0002_alter", ex.Message, StringComparison.Ordinal);
+        await tx.RollbackAsync(ct);
+        Assert.Equal(SchemaState.Behind, await runner.GetStateAsync(source, "linux", ct));
+    }
+
+    [Fact]
     public async Task RecordedFileAheadOfTheBinaryThrowsSchemaVersionException()
     {
         await using var db = await TestDb.CreateAsync("ahead");

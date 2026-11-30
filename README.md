@@ -52,8 +52,8 @@ var result = await database.Migrations.MigrateAsync(source, PostgresMigrateComma
 - `componentNamespaces` apply after the shared `common` namespace, in the order given (dependencies first). Other
   namespaces apply last, in name order.
 - `providerFolders` are folders such as `linux` or `windows` that apply only on the matching host.
-- Use `EnsureCurrentAsync` at startup to refuse to run against a schema that is behind or ahead of the binary. It
-  never runs DDL.
+- Use `EnsureCurrentAsync` at startup to refuse to run against a schema that is behind or ahead of the binary, or one
+  whose applied files were edited (`MigrationChecksumException`, as `MigrateAsync` does). It never runs DDL.
 
 ## Options
 
@@ -64,6 +64,7 @@ var result = await database.Migrations.MigrateAsync(source, PostgresMigrateComma
 | --- | --- | --- |
 | `HistoryTable` | `schema_migrations` | History table. A plain lowercase identifier. |
 | `AdvisoryLockKey` | `0x4344_4158_4D49_4752` (`CDAXMIGR`) | Session advisory-lock key held for the whole run. Pick one per application. |
+| `LockTimeout` | 30 seconds | How long a run waits for the advisory lock or any table lock (`lock_timeout`) before it throws `MigrationException` instead of hanging. `TimeSpan.Zero` disables the bound. Also applies to the history read in `GetStateAsync`. |
 | `SessionSettingPrefix` | `cdax.` | Prefix of session settings. Setting `partition_count` is read as `current_setting('cdax.partition_count')`. Must end with a dot. |
 | `FixedSettingsTable` | `null` | Table where a migration records fixed settings (columns `key` and `value`). `null` skips the check. |
 | `FixedSettingKeys` | empty | Maps a fixed setting name to its row key in `FixedSettingsTable`. Unlisted settings use their own name. |
