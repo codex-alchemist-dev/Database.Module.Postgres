@@ -19,7 +19,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: 'net10.0 (LTS)', sdk: '10.0.x', quality: ga, tfm: net10.0, advisory: false, pg: { name: 'PostgreSQL 17', image: 'pgvector/pgvector:pg17', advisory: false } }
           - { name: 'net11.0 (stable)', sdk: '11.0.x', quality: ga, tfm: net11.0, advisory: false, pg: { name: 'PostgreSQL 18', image: 'pgvector/pgvector:pg18', advisory: false } }
           - { name: 'net11.0 (stable)', sdk: '11.0.x', quality: ga, tfm: net11.0, advisory: true, pg: { name: 'PostgreSQL 19 (RC, advisory)', image: 'postgres:19rc1-bookworm', advisory: true } }
           - { name: 'net12.0 (preview, advisory)', sdk: '12.0.x', quality: preview, tfm: net12.0, advisory: true, pg: { name: 'PostgreSQL 18', image: 'pgvector/pgvector:pg18', advisory: false } }
