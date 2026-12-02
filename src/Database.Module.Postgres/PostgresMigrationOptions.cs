@@ -23,6 +23,9 @@ public sealed partial record PostgresMigrationOptions
     /// <summary>True to keep a <c>provider</c> column in the history table (written equal to the namespace) and to upgrade a history table that predates namespaces, so older builds still read it.</summary>
     public bool WriteLegacyProviderColumn { get; init; }
 
+    /// <summary>How long a run (or a state read) waits for the advisory lock or any table lock before it refuses with a <see cref="MigrationException"/> instead of waiting forever (<c>lock_timeout</c>). 30 seconds by default; <see cref="TimeSpan.Zero"/> disables the bound.</summary>
+    public TimeSpan LockTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Throws when a name that is spliced into SQL is not a plain identifier.</summary>
     /// <exception cref="ArgumentException">A name is not a plain lowercase identifier, or the prefix does not end with a dot.</exception>
     public void Validate()
@@ -30,6 +33,8 @@ public sealed partial record PostgresMigrationOptions
         RequireIdentifier(HistoryTable, nameof(HistoryTable));
         if (FixedSettingsTable is not null)
             RequireIdentifier(FixedSettingsTable, nameof(FixedSettingsTable));
+        if (LockTimeout < TimeSpan.Zero)
+            throw new ArgumentException("The lock timeout cannot be negative.", nameof(LockTimeout));
         if (!SessionSettingPrefix.EndsWith('.') || !Prefix().IsMatch(SessionSettingPrefix))
             throw new ArgumentException("The session setting prefix is lowercase letters, digits or underscores and ends with a dot.", nameof(SessionSettingPrefix));
     }

@@ -15,7 +15,7 @@ public sealed class PostgresMigrationRunner : IMigrationRunner
     private readonly PostgresMigrationOptions _postgres;
     private readonly IReadOnlyList<string> _componentNamespaces;
     private readonly IReadOnlySet<string> _providerFolders;
-    private readonly IReadOnlySet<string> _skipped;
+    private readonly HashSet<string> _skipped;
 
     /// <summary>Creates a runner.</summary>
     /// <param name="dataSource">The server to migrate.</param>
@@ -51,14 +51,32 @@ public sealed class PostgresMigrationRunner : IMigrationRunner
     {
         var plan = MigrationPlanner.Plan(source, provider, _providerFolders, _componentNamespaces, _skipped);
         await using var conn = await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await ExecAsync(conn, null, $"SELECT pg_advisory_lock({_postgres.AdvisoryLockKey.ToString(CultureInfo.InvariantCulture)})", ct).ConfigureAwait(false);
         try
         {
-            await ExecAsync(conn, null, CreateHistorySql(), ct).ConfigureAwait(false);
-            if (_postgres.WriteLegacyProviderColumn)
-                await ExecAsync(conn, null, HistoryUpgradeSql(), ct).ConfigureAwait(false);
-            var history = await ReadHistoryAsync(conn, ct).ConfigureAwait(false);
-            var pending = MigrationPlanner.Diff(plan, history, throwIfAhead: true, _skipped);
+            await SetSessionOptionAsync(conn, "lock_timeout", LockTimeoutMs(), ct).ConfigureAwait(false);
+            await ExecAsync(conn, null, $"SELECT pg_advisory_lock({_postgres.AdvisoryLockKey.ToString(CultureInfo.InvariantCulture)})", ct).ConfigureAwait(false);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            throw LockTimedOut(ex);
+        }
+
+        try
+        {
+            IReadOnlyList<MigrationFile> pending;
+            try
+            {
+                await ExecAsync(conn, null, CreateHistorySql(), ct).ConfigureAwait(false);
+                if (_postgres.WriteLegacyProviderColumn)
+                    await ExecAsync(conn, null, HistoryUpgradeSql(), ct).ConfigureAwait(false);
+                var history = await ReadHistoryAsync(conn, ct).ConfigureAwait(false);
+                pending = MigrationPlanner.Diff(plan, history, throwIfAhead: true, _skipped);
+            }
+            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+            {
+                throw LockTimedOut(ex);
+            }
+
             await CheckFixedSettingsAsync(conn, ct).ConfigureAwait(false);
             foreach (var (name, value) in _options.Settings)
                 await SetSessionOptionAsync(conn, _postgres.SessionSettingPrefix + name, value, ct).ConfigureAwait(false);
@@ -74,11 +92,26 @@ public sealed class PostgresMigrationRunner : IMigrationRunner
         }
         finally
         {
-            foreach (var name in _options.Settings.Keys)
-                await SetSessionOptionAsync(conn, _postgres.SessionSettingPrefix + name, "", CancellationToken.None).ConfigureAwait(false);
-            await ExecAsync(conn, null, $"SELECT pg_advisory_unlock({_postgres.AdvisoryLockKey.ToString(CultureInfo.InvariantCulture)})", CancellationToken.None).ConfigureAwait(false);
+            // Cleanup must never replace the real failure (a killed backend makes every call here throw).
+            try
+            {
+                foreach (var name in _options.Settings.Keys)
+                    await SetSessionOptionAsync(conn, _postgres.SessionSettingPrefix + name, "", CancellationToken.None).ConfigureAwait(false);
+                await SetSessionOptionAsync(conn, "lock_timeout", "0", CancellationToken.None).ConfigureAwait(false);
+                await ExecAsync(conn, null, $"SELECT pg_advisory_unlock({_postgres.AdvisoryLockKey.ToString(CultureInfo.InvariantCulture)})", CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException or IOException)
+            {
+                // The session is gone, so the advisory lock went with it.
+            }
         }
     }
+
+    private string LockTimeoutMs() => ((long)_postgres.LockTimeout.TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
+
+    private MigrationException LockTimedOut(PostgresException ex) => new(
+        $"Gave up after {_postgres.LockTimeout.TotalSeconds:0.###}s waiting for a database lock; another session holds the migration lock or locks {_postgres.HistoryTable}. Stop it and run migrate again.",
+        ex);
 
     /// <inheritdoc />
     public async Task<SchemaState> GetStateAsync(IMigrationSource source, string provider, CancellationToken ct = default)
@@ -90,9 +123,29 @@ public sealed class PostgresMigrationRunner : IMigrationRunner
         // A history table from before namespaces is upgraded by MigrateAsync, never here (this method changes nothing).
         if (!await HistoryHasNamespaceAsync(conn, ct).ConfigureAwait(false))
             return SchemaState.Behind;
-        var history = await ReadHistoryAsync(conn, ct).ConfigureAwait(false);
+        Dictionary<(string Namespace, int Version), string> history;
+        try
+        {
+            await SetSessionOptionAsync(conn, "lock_timeout", LockTimeoutMs(), ct).ConfigureAwait(false);
+            history = await ReadHistoryAsync(conn, ct).ConfigureAwait(false);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            throw LockTimedOut(ex);
+        }
+
+        // An edited file is refused here as it is by migrate: a schema built from different SQL is not "this build's schema".
+        foreach (var file in plan)
+        {
+            if (!_skipped.Contains(file.Namespace) && history.TryGetValue((file.Namespace, file.Version), out var recorded) && recorded != file.Checksum)
+                throw new MigrationChecksumException(
+                    $"Applied migration {file.Namespace}/{file.Version:D4}_{file.Name} was edited after it ran (recorded {Short(recorded)}, now {Short(file.Checksum)}). Add a new file instead.");
+        }
+
         return MigrationPlanner.State(plan, history, _skipped);
     }
+
+    private static string Short(string checksum) => checksum.Length <= 12 ? checksum : checksum[..12];
 
     /// <inheritdoc />
     public async Task EnsureCurrentAsync(IMigrationSource source, string provider, CancellationToken ct = default)
@@ -200,7 +253,17 @@ public sealed class PostgresMigrationRunner : IMigrationRunner
         catch (Exception ex)
         {
             if (tx is not null)
-                await tx.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            {
+                try
+                {
+                    await tx.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception rollbackFailure) when (rollbackFailure is NpgsqlException or InvalidOperationException or IOException)
+                {
+                    // The session died (killed backend); the server already rolled the transaction back.
+                }
+            }
+
             throw new MigrationException(
                 $"Migration {file.Namespace}/{file.Version:D4}_{file.Name} failed; the database stays at the last good version: {ex.Message}", ex);
         }
