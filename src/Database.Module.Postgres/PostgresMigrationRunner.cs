@@ -76,6 +76,10 @@ public sealed class PostgresMigrationRunner : IMigrationRunner
             {
                 throw LockTimedOut(ex);
             }
+            catch (Exception ex) when (IsHistoryShapeError(ex))
+            {
+                throw HistoryUnusable(ex);
+            }
 
             await CheckFixedSettingsAsync(conn, ct).ConfigureAwait(false);
             foreach (var (name, value) in _options.Settings)
@@ -113,6 +117,23 @@ public sealed class PostgresMigrationRunner : IMigrationRunner
         $"Gave up after {_postgres.LockTimeout.TotalSeconds:0.###}s waiting for a database lock; another session holds the migration lock or locks {_postgres.HistoryTable}. Stop it and run migrate again.",
         ex);
 
+    /// <summary>
+    /// What a history table with the wrong columns, types or constraints produces: a server error for a missing column or a bad
+    /// cast, or a driver cast error when a column that should never be null is (null namespace, name or checksum).
+    /// </summary>
+    private static bool IsHistoryShapeError(Exception ex) => ex switch
+    {
+        PostgresException pg => pg.SqlState is PostgresErrorCodes.UndefinedColumn or PostgresErrorCodes.InvalidTextRepresentation
+            or PostgresErrorCodes.DatatypeMismatch or PostgresErrorCodes.UndefinedObject or PostgresErrorCodes.DuplicateObject
+            or PostgresErrorCodes.CannotCoerce or PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.NotNullViolation
+            or PostgresErrorCodes.UndefinedTable,
+        InvalidCastException => true,
+        _ => false,
+    };
+
+    private SchemaVersionException HistoryUnusable(Exception ex) => new(
+        $"The migration history table {_postgres.HistoryTable} is not in the expected shape ({(ex as PostgresException)?.SqlState ?? ex.GetType().Name}); restore it from a backup or fix it by hand. Nothing was changed.");
+
     /// <inheritdoc />
     public async Task<SchemaState> GetStateAsync(IMigrationSource source, string provider, CancellationToken ct = default)
     {
@@ -132,6 +153,10 @@ public sealed class PostgresMigrationRunner : IMigrationRunner
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
         {
             throw LockTimedOut(ex);
+        }
+        catch (Exception ex) when (IsHistoryShapeError(ex))
+        {
+            throw HistoryUnusable(ex);
         }
 
         // An edited file is refused here as it is by migrate: a schema built from different SQL is not "this build's schema".
