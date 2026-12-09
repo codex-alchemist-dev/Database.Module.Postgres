@@ -333,4 +333,39 @@ public sealed class PostgresMigrationRunnerTests
         Assert.True(await TestDb.ScalarAsync<bool>(db.DataSource, "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'schema_migrations' AND column_name = 'provider')"));
         Assert.Equal("common", await TestDb.ScalarAsync<string>(db.DataSource, "SELECT provider FROM schema_migrations WHERE version = 1"));
     }
+
+    [Theory]
+    [InlineData("CREATE TABLE schema_migrations (id int)")]
+    [InlineData("CREATE TABLE schema_migrations (namespace text, version text, name text, checksum text); INSERT INTO schema_migrations VALUES ('common', 'abc', 'a', 'x')")]
+    [InlineData("CREATE TABLE schema_migrations (namespace text, version int, name text, checksum text); INSERT INTO schema_migrations VALUES ('common', 1, 'a', NULL)")]
+    [InlineData("CREATE TABLE schema_migrations (namespace text, version int, name text, checksum text); INSERT INTO schema_migrations VALUES (NULL, 1, 'a', 'x')")]
+    public async Task MalformedHistoryTableIsRefusedWithASchemaVersionException(string malformedHistory)
+    {
+        await using var db = await TestDb.CreateAsync("badhistory");
+        await using (var setup = db.DataSource.CreateCommand(malformedHistory))
+            await setup.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        var runner = TestDb.Runner(db.DataSource);
+        var source = new InMemoryMigrationSource([new MigrationFile("common", 1, "a", "CREATE TABLE a (id int);")]);
+
+        var migrate = await Assert.ThrowsAsync<SchemaVersionException>(() => runner.MigrateAsync(source, "linux", TestContext.Current.CancellationToken));
+        Assert.Contains("schema_migrations", migrate.Message, StringComparison.Ordinal);
+        Assert.False(await TestDb.ScalarAsync<bool>(db.DataSource, "SELECT to_regclass('a') IS NOT NULL"));
+        // The advisory lock is released, so a second attempt refuses the same way instead of hanging.
+        await Assert.ThrowsAsync<SchemaVersionException>(() => runner.MigrateAsync(source, "linux", TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("CREATE TABLE schema_migrations (namespace text, version text, name text, checksum text); INSERT INTO schema_migrations VALUES ('common', 'abc', 'a', 'x')")]
+    [InlineData("CREATE TABLE schema_migrations (namespace text, version int, name text, checksum text); INSERT INTO schema_migrations VALUES ('common', 1, 'a', NULL)")]
+    public async Task MalformedHistoryTableIsRefusedByTheStateCheck(string malformedHistory)
+    {
+        await using var db = await TestDb.CreateAsync("badhistorystate");
+        await using (var setup = db.DataSource.CreateCommand(malformedHistory))
+            await setup.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        var runner = TestDb.Runner(db.DataSource);
+        var source = new InMemoryMigrationSource([new MigrationFile("common", 1, "a", "CREATE TABLE a (id int);")]);
+
+        await Assert.ThrowsAsync<SchemaVersionException>(() => runner.GetStateAsync(source, "linux", TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<SchemaVersionException>(() => runner.EnsureCurrentAsync(source, "linux", TestContext.Current.CancellationToken));
+    }
 }
